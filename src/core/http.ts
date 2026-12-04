@@ -1,13 +1,32 @@
 // Every network call DRIFT makes goes through here: fixed hosts, timeouts, size caps, small cache.
 
 export const ALLOWED_HOSTS = new Set([
+  // npm, PyPI
   "registry.npmjs.org",
   "pypi.org",
   "files.pythonhosted.org",
+  // crates.io, RubyGems, Packagist, pub.dev, Hex
+  "crates.io",
+  "static.crates.io",
+  "rubygems.org",
+  "index.rubygems.org",
+  "repo.packagist.org",
+  "pub.dev",
+  "hex.pm",
+  "repo.hex.pm",
+  // Go, Maven, NuGet (metadata via deps.dev)
+  "api.deps.dev",
+  "proxy.golang.org",
+  "repo1.maven.org",
+  "api.nuget.org",
+  // release notes and GitHub-hosted archives
   "api.github.com",
   "raw.githubusercontent.com",
   "codeload.github.com",
 ]);
+
+/** Shared hosts allowed only under a specific path (CDN buckets registries redirect to). */
+const ALLOWED_PREFIXES: [string, string][] = [["storage.googleapis.com", "/pub-packages/"]];
 
 export interface HttpOptions {
   githubToken?: string;
@@ -28,7 +47,8 @@ const cache = new Map<string, { at: number; value: unknown }>();
 
 function assertAllowed(url: string): URL {
   const u = new URL(url);
-  if (u.protocol !== "https:" || !ALLOWED_HOSTS.has(u.hostname)) {
+  const prefixed = ALLOWED_PREFIXES.some(([h, p]) => u.hostname === h && u.pathname.startsWith(p));
+  if (u.protocol !== "https:" || u.username || u.password || u.port || (!ALLOWED_HOSTS.has(u.hostname) && !prefixed)) {
     throw new DriftError(`Refusing to fetch from ${u.hostname}: not an allowed registry host`);
   }
   return u;

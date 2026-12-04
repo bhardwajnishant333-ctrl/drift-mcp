@@ -32,8 +32,8 @@ interface GhRelease {
 
 function scopeHint(pkg: PackageInfo): string[] {
   // In monorepos tags look like "@scope/pkg@1.2.3" or "pkg-v1.2.3"; keep tags that name this package when any do.
-  const bare = pkg.name.replace(/^@[^/]+\//, "");
-  return [pkg.name.toLowerCase(), bare.toLowerCase()];
+  const bare = pkg.name.split(/[/:]/).at(-1) ?? pkg.name;
+  return [pkg.name.toLowerCase(), bare.toLowerCase()].filter((h) => h.length > 1);
 }
 
 async function githubReleases(pkg: PackageInfo, opts: HttpOptions): Promise<ReleaseNote[]> {

@@ -1,9 +1,9 @@
 // The four DRIFT tools, independent of any MCP transport.
 
-import { readTgz, readZip } from "./archive.js";
+import { readTgz, readZip, tarMember, type ArchiveFile, type ReadLimits } from "./archive.js";
 import { classify, getReleaseNotes, type ChangeKind, type ClassifiedLine } from "./changes.js";
 import { DriftError, getBytes, getStream, type HttpOptions } from "./http.js";
-import { getPackage, resolveVersion, type Ecosystem, type PackageInfo, type VersionInfo } from "./registry.js";
+import { ECOSYSTEM_LABEL, getPackage, resolveVersion, type Archive, type Ecosystem, type PackageInfo, type VersionInfo } from "./registry.js";
 import { fileFilter, findSymbol, type SymbolStatus } from "./symbols.js";
 import { compareVersions, major, parseVersion } from "./version.js";
 
@@ -69,17 +69,21 @@ export async function whatsNew(
 
   const sinceLabel = since.kind === "date" ? `since ${since.date}` : `after ${since.version}`;
   const out: string[] = [];
-  out.push(`## ${pkg.name} (${pkg.ecosystem}): what changed ${sinceLabel}`);
+  out.push(`## ${pkg.name} (${ECOSYSTEM_LABEL[pkg.ecosystem]}): what changed ${sinceLabel}`);
   out.push(
     `Latest: **${pkg.latest}** (${day(latestInfo?.date)})` +
       (baseline ? ` · Last release before the cutoff: **${baseline.version}** (${day(baseline.date)})` : ""),
   );
-  if (latestInfo?.deprecated) out.push(`⚠ The latest version is marked deprecated on npm: "${latestInfo.deprecated}"`);
+  if (latestInfo?.deprecated) out.push(`⚠ The latest version is marked deprecated: "${latestInfo.deprecated}"`);
+  out.push(...notesBlock(pkg));
 
   let lines: ClassifiedLine[] = [];
   let warning: string | undefined;
   if (!after.length) {
-    out.push(`No ${args.include_prereleases ? "" : "stable "}releases ${sinceLabel}. Knowledge as of ${baseline?.version ?? "the cutoff"} is current.`);
+    out.push(
+      `No ${args.include_prereleases ? "" : "stable "}releases ${sinceLabel}` +
+        (pkg.notes.length ? " at this name, but see the warning above." : `. Knowledge as of ${baseline?.version ?? "the cutoff"} is current.`),
+    );
   } else {
     out.push(
       `${after.length} release${after.length === 1 ? "" : "s"} ${sinceLabel}` +
@@ -105,8 +109,9 @@ export async function whatsNew(
     out.push(`Recent: ${recent.map((v) => `${v.version} (${day(v.date)})`).join(", ")}`);
   }
   if (warning) out.push(`\nNote: ${warning}`);
-  out.push(sourceLine(pkg));
-  out.push(`\nBefore writing code against ${pkg.name}, prefer the latest API. Use verify_symbol to confirm a specific function or class exists.`);
+  const prov = provenance(pkg);
+  out.push(prov.text);
+  out.push(`Before writing code against ${pkg.name}, prefer the latest API. Use verify_symbol to confirm a specific function or class exists.`);
 
   return {
     text: out.join("\n"),
@@ -119,7 +124,8 @@ export async function whatsNew(
       releasesSince: after.map((v) => ({ version: v.version, date: v.date })),
       majorsCrossed,
       changes: lines,
-      repository: pkg.github ? `https://github.com/${pkg.github.owner}/${pkg.github.repo}` : null,
+      notes: pkg.notes,
+      provenance: prov.data,
     },
   };
 }
@@ -138,19 +144,17 @@ export async function verifySymbol(
   const version = resolveVersion(pkg, args.version);
   const archive = pkg.archiveFor(version);
   if (!archive) throw new DriftError(`No downloadable archive for ${pkg.name}@${version}`);
-  const { include, typesFirst } = fileFilter(pkg.ecosystem);
+  const { include } = fileFilter(pkg.ecosystem);
 
   const segments = symbol.split(/[.#:]+/).filter(Boolean);
   const stats = { scanned: 0 };
   // Only files that mention one of the symbol's segments are kept in memory.
   const limits = { maxUnpackedBytes: 60_000_000, maxFiles: 6000, maxFileBytes: 3_000_000, include, stats, keep: (t: string) => segments.some((seg) => t.includes(seg)) };
   const [files, rel] = await Promise.all([
-    archive.kind === "tgz"
-      ? getStream(archive.url, opts).then((s) => readTgz(s, limits))
-      : getBytes(archive.url, opts, 40_000_000).then((b) => readZip(b, limits)),
+    readArchive(archive, limits, opts, pkg, version),
     getReleaseNotes(pkg, opts).catch(() => ({ notes: [], warning: undefined })),
   ]);
-  const res = findSymbol(files, pkg.ecosystem, symbol, typesFirst);
+  const res = findSymbol(files, pkg.ecosystem, symbol);
 
   // Release-note lines that mention the symbol are the strongest signal for renames and removals.
   const mentionRe = new RegExp(`\\b${res.target.replace(/[$]/g, "\\$")}\\b`);
@@ -176,7 +180,12 @@ export async function verifySymbol(
     for (const m of mentions) out.push(`- \`${m.version}\` [${KIND_LABEL[m.kind]}] ${m.text}`);
   }
   if (version !== pkg.latest) out.push(`\nChecked ${version}; latest is ${pkg.latest}.`);
-  out.push(`Scanned ${stats.scanned} source/type files from the published ${archive.kind === "tgz" ? "tarball" : "wheel"}.`);
+  out.push(...notesBlock(pkg));
+  if (archive.note) out.push(archive.note);
+  out.push(`Scanned ${stats.scanned} files from the published package archive.`);
+  if (stats.scanned === 0) out.push(`⚠ No readable source or API files were found in this archive, so absence here is not proof the symbol is missing.`);
+  const prov = provenance(pkg, [archive.url]);
+  out.push(prov.text);
 
   return {
     text: out.join("\n"),
@@ -191,6 +200,8 @@ export async function verifySymbol(
       parentsMissing: res.parentsMissing,
       releaseNoteMentions: mentions,
       filesScanned: stats.scanned,
+      archive: archive.url,
+      provenance: prov.data,
     },
   };
 }
@@ -217,7 +228,8 @@ export async function migrate(
   const lines = classify(range, kinds);
   const majors = [...new Set(pkg.versions.filter((v) => !v.prerelease && compareVersions(v.version, from) > 0 && compareVersions(v.version, to) <= 0).map((v) => major(v.version)))].filter((m) => m > major(from));
 
-  const out: string[] = [`## Migrate ${pkg.name} ${from} → ${to}`];
+  const out: string[] = [`## Migrate ${pkg.name} (${ECOSYSTEM_LABEL[pkg.ecosystem]}) ${from} → ${to}`];
+  out.push(...notesBlock(pkg));
   out.push(majors.length ? `Crosses major version${majors.length > 1 ? "s" : ""} ${majors.join(", ")}. Read the breaking items first.` : "No major version boundary in this range.");
   out.push(`${range.length} release note${range.length === 1 ? "" : "s"} in range.`);
   if (lines.length) {
@@ -229,11 +241,12 @@ export async function migrate(
   const guides = range.filter((n) => /migrat|upgrad/i.test(n.body)).map((n) => n.url).filter(Boolean);
   if (guides.length) out.push(`\nNotes that mention a migration or upgrade guide: ${[...new Set(guides)].slice(0, 4).join(" · ")}`);
   if (rel.warning) out.push(`\nNote: ${rel.warning}`);
-  out.push(sourceLine(pkg));
+  const prov = provenance(pkg);
+  out.push(prov.text);
 
   return {
     text: out.join("\n"),
-    data: { package: pkg.name, ecosystem: pkg.ecosystem, from, to, majorsCrossed: majors, changes: lines, notesInRange: range.map((n) => ({ version: n.version, url: n.url })) },
+    data: { package: pkg.name, ecosystem: pkg.ecosystem, from, to, majorsCrossed: majors, changes: lines, notesInRange: range.map((n) => ({ version: n.version, url: n.url })), provenance: prov.data },
   };
 }
 
@@ -266,6 +279,7 @@ export async function checkDependencies(
           latestDate: latestInfo?.date ?? null,
           majorsBehind: behind,
           deprecated: pkg.versions.find((v) => v.version === current)?.deprecated ?? latestInfo?.deprecated ?? null,
+          notes: pkg.notes,
         });
       } catch (e) {
         results.push({ name: d.name, error: (e as Error).message });
@@ -275,7 +289,7 @@ export async function checkDependencies(
   await Promise.all(Array.from({ length: 6 }, worker));
   results.sort((a, b) => Number(b.majorsBehind ?? -1) - Number(a.majorsBehind ?? -1));
 
-  const out: string[] = [`## Dependency drift (${args.ecosystem}, ${results.length} package${results.length === 1 ? "" : "s"})`];
+  const out: string[] = [`## Dependency drift (${ECOSYSTEM_LABEL[args.ecosystem]}, ${results.length} package${results.length === 1 ? "" : "s"})`];
   const stale = results.filter((r) => Number(r.majorsBehind) > 0);
   out.push(stale.length ? `${stale.length} behind by at least one major version. Run migrate on these before upgrading.` : "Nothing is a major version behind.");
   out.push("");
@@ -287,13 +301,53 @@ export async function checkDependencies(
     const tag = Number(r.majorsBehind) > 0 ? ` ⚠ ${r.majorsBehind} major${Number(r.majorsBehind) > 1 ? "s" : ""} behind` : "";
     const dep = r.deprecated ? ` ⚠ deprecated: ${String(r.deprecated).slice(0, 120)}` : "";
     out.push(`- ${r.name}: ${r.current ?? "?"} → latest ${r.latest} (${day(r.latestDate as string)})${tag}${dep}`);
+    for (const n of (r.notes as string[] | undefined) ?? []) out.push(`  ⚠ ${n}`);
   }
   if (args.dependencies.length > 40) out.push(`\nOnly the first 40 of ${args.dependencies.length} were checked.`);
-  return { text: out.join("\n"), data: { ecosystem: args.ecosystem, results } };
+  const checkedAt = new Date().toISOString();
+  out.push(`\nChecked ${checkedAt.slice(0, 16).replace("T", " ")} UTC against the live registry.`);
+  return { text: out.join("\n"), data: { ecosystem: args.ecosystem, results, provenance: { checkedAt } } };
 }
 
-function sourceLine(pkg: PackageInfo): string {
-  const reg = pkg.ecosystem === "npm" ? `https://www.npmjs.com/package/${pkg.name}` : `https://pypi.org/project/${pkg.name}/`;
-  const repo = pkg.github ? ` · https://github.com/${pkg.github.owner}/${pkg.github.repo}` : "";
-  return `\nSources: ${reg}${repo}`;
+/** Every answer says where it came from and when: the registry page, the APIs read, and the check time. */
+function provenance(pkg: PackageInfo, extra: string[] = []) {
+  const checkedAt = new Date().toISOString();
+  const repo = pkg.github ? `https://github.com/${pkg.github.owner}/${pkg.github.repo}` : null;
+  const sources = [...new Set([pkg.pageUrl, ...(repo ? [repo] : []), ...pkg.sources, ...extra])];
+  const text = `\nSources (checked ${checkedAt.slice(0, 16).replace("T", " ")} UTC): ${[pkg.pageUrl, repo].filter(Boolean).join(" · ")}`;
+  return { text, data: { checkedAt, sources } };
+}
+
+function notesBlock(pkg: PackageInfo): string[] {
+  return pkg.notes.map((n) => `⚠ ${n}`);
+}
+
+async function readArchive(archive: Archive, limits: ReadLimits, opts: HttpOptions, pkg: PackageInfo, version: string): Promise<ArchiveFile[]> {
+  try {
+    switch (archive.kind) {
+      case "tgz":
+        return await readTgz(await getStream(archive.url, opts), limits);
+      case "zip":
+        return await readZip(await getBytes(archive.url, opts, 40_000_000), limits);
+      case "gem": {
+        // A .gem is a plain tar holding data.tar.gz.
+        const outer = await getBytes(archive.url, opts, 40_000_000);
+        const data = tarMember(outer, (n) => n === "data.tar.gz");
+        if (!data) throw new DriftError("gem archive has no data.tar.gz");
+        return await readTgz(data, limits);
+      }
+      case "hex": {
+        // A Hex package is a plain tar holding contents.tar.gz.
+        const outer = await getBytes(archive.url, opts, 40_000_000);
+        const contents = tarMember(outer, (n) => n === "contents.tar.gz");
+        if (!contents) throw new DriftError("Hex archive has no contents.tar.gz");
+        return await readTgz(contents, limits);
+      }
+    }
+  } catch (e) {
+    if (e instanceof DriftError && e.status === 404 && pkg.ecosystem === "maven") {
+      throw new DriftError(`${pkg.name}@${version} has no sources jar on Maven Central, so DRIFT cannot read its API. Treat any symbol as unverified.`, 404);
+    }
+    throw e;
+  }
 }

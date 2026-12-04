@@ -1,15 +1,26 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { HttpOptions } from "./core/http.js";
+import { ECOSYSTEMS } from "./core/registry.js";
 import { checkDependencies, migrate, verifySymbol, whatsNew, type ToolResult } from "./core/tools.js";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
 const ecosystem = z
-  .enum(["npm", "pypi"])
+  .enum(ECOSYSTEMS)
   .default("npm")
-  .describe('Package registry: "npm" for JavaScript/TypeScript, "pypi" for Python. Defaults to npm.');
-const pkgName = z.string().min(1).max(214).describe('Package name exactly as published, e.g. "next", "@anthropic-ai/sdk", "pydantic".');
+  .describe(
+    'Registry: "npm" (JS/TS), "pypi" (Python), "cargo" (Rust), "go" (Go modules), "rubygems" (Ruby), "maven" (Java/Kotlin/Scala), ' +
+      '"nuget" (.NET), "packagist" (PHP), "pub" (Dart/Flutter), "hex" (Elixir/Erlang). Defaults to npm.',
+  );
+const pkgName = z
+  .string()
+  .min(1)
+  .max(214)
+  .describe(
+    'Package name as published: "next", "@anthropic-ai/sdk", "pydantic", "serde", "github.com/gin-gonic/gin", "rails", ' +
+      '"com.google.code.gson:gson", "Newtonsoft.Json", "laravel/framework", "http", "phoenix".',
+  );
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } as const;
 
@@ -27,7 +38,7 @@ export function buildServer(opts: HttpOptions = {}): McpServer {
     { name: "drift", version: VERSION },
     {
       instructions:
-        "DRIFT tells you what changed in a library after your training cutoff, using live npm, PyPI and GitHub data. " +
+        "DRIFT tells you what changed in a library after your training cutoff, using live data from npm, PyPI, crates.io, Go, RubyGems, Maven Central, NuGet, Packagist, pub.dev, Hex and GitHub. " +
         "Call whats_new before writing code against a library that moves fast, passing your training cutoff as `since`. " +
         "Call verify_symbol before using any function, class or method you are not certain exists in the current version. " +
         "Call migrate when upgrading across versions, and check_dependencies on a manifest to see what has drifted.",

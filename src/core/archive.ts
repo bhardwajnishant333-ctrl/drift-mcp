@@ -185,3 +185,18 @@ export async function readZip(data: Uint8Array, limits: ReadLimits): Promise<Arc
   }
   return files;
 }
+
+/** Pull one member out of an uncompressed tar (the outer layer of .gem and Hex packages). */
+export function tarMember(tar: Uint8Array, wanted: (name: string) => boolean): Uint8Array | null {
+  let off = 0;
+  while (off + 512 <= tar.length) {
+    const header = tar.subarray(off, off + 512);
+    if (header.every((b) => b === 0)) break;
+    const name = str(header, 0, 100);
+    const size = octal(header, 124, 12);
+    const start = off + 512;
+    if (wanted(name)) return tar.subarray(start, start + size);
+    off = start + Math.ceil(size / 512) * 512;
+  }
+  return null;
+}

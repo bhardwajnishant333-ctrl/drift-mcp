@@ -2,7 +2,7 @@
 
 **What changed since your model's training cutoff.**
 
-AI models write code against the libraries they saw in training. Libraries keep moving. A model trained on Zod 3 will happily write Zod 3 code into a Zod 4 project, call hooks that were renamed, and import classes that moved to another package. DRIFT is an MCP server that closes that gap with live registry data, so the model checks before it guesses.
+AI models write code against the libraries they saw in training. Libraries keep moving. A model trained on Zod 3 will happily write Zod 3 code into a Zod 4 project, call hooks that were renamed, import a Go module path that stopped at v1, and reach for classes that moved to another package. DRIFT is an MCP server that closes that gap with live registry data across ten ecosystems, so the model checks before it guesses.
 
 ```
 whats_new("zod", since: "2025-01")
@@ -12,9 +12,13 @@ whats_new("zod", since: "2025-01")
 verify_symbol("typescript", "createProgram")
   ❌ createProgram does not appear anywhere in the published files of typescript@7.0.2. Do not use it.
 
-verify_symbol("openai", "OpenAI.responses.create", ecosystem: "pypi")
-  ✅ create is defined in openai@3.63.0
-  Matches narrowed to files under `responses` → openai/resources/beta/responses/responses.py:121
+verify_symbol("github.com/gin-gonic/gin", "Context.JSON", ecosystem: "go")
+  ✅ JSON is exported by github.com/gin-gonic/gin@v1.12.0
+  context.go:1205 → func (c *Context) JSON(code int, obj any) {
+
+whats_new("github.com/jackc/pgx", ecosystem: "go")
+  ⚠ Newer major versions of this module exist at a different import path:
+    github.com/jackc/pgx/v4, github.com/jackc/pgx/v5
 ```
 
 ## Tools
@@ -24,7 +28,28 @@ verify_symbol("openai", "OpenAI.responses.create", ecosystem: "pypi")
 3. **`migrate`**: breaking changes, removals, deprecations and renames between two versions, with links to the notes that mention a migration guide.
 4. **`check_dependencies`**: give it a `package.json` or `requirements.txt` worth of dependencies and get the latest version of each, how many majors behind it is, and deprecation notices.
 
-Ecosystems: **npm** and **PyPI**. Release notes come from GitHub Releases, with `CHANGELOG.md`, `HISTORY.md`, `CHANGES.md` and similar files as fallback.
+## Ecosystems
+
+| `ecosystem` | Registry | Package name looks like | `verify_symbol` reads |
+|---|---|---|---|
+| `npm` | npm | `react`, `@anthropic-ai/sdk` | published tarball, `.d.ts` first |
+| `pypi` | PyPI | `pydantic` | wheel (or sdist), `.pyi` first |
+| `cargo` | crates.io | `serde` | `.crate` source |
+| `go` | Go module proxy | `github.com/gin-gonic/gin` | module zip |
+| `rubygems` | RubyGems | `rails` | `.gem` source, `.rbs` first |
+| `maven` | Maven Central | `com.google.code.gson:gson` | `-sources.jar` (Java, Kotlin, Scala) |
+| `nuget` | NuGet | `Newtonsoft.Json` | XML API docs inside the `.nupkg` |
+| `packagist` | Packagist | `laravel/framework` | dist zip |
+| `pub` | pub.dev | `http` | package archive, `lib/` |
+| `hex` | Hex | `phoenix` | package tarball |
+
+Version history comes from each registry; Go, Maven and NuGet are read through [deps.dev](https://deps.dev). Release notes come from GitHub Releases, with `CHANGELOG.md`, `HISTORY.md`, `CHANGES.md` and similar files as fallback.
+
+Registry-specific signals are surfaced, not hidden: npm and NuGet deprecations, yanked crates, retired Hex releases, abandoned Packagist packages, discontinued pub.dev packages, and Go majors that moved to a `/vN` import path.
+
+Maven and NuGet publish compiled code, so `verify_symbol` relies on what the package ships for humans: a sources jar or XML documentation. When neither exists, DRIFT says it cannot verify rather than guessing.
+
+Every answer ends with its sources and the time it was checked.
 
 ## Use it
 
@@ -63,7 +88,7 @@ Then add `https://<your-worker>/mcp` as a remote MCP connector in Claude, ChatGP
 ## How it stays safe
 
 1. **Read-only.** Every tool is annotated read-only and idempotent. Nothing is written anywhere.
-2. **Fixed hosts.** Requests go only to `registry.npmjs.org`, `pypi.org`, `files.pythonhosted.org`, `api.github.com` and `raw.githubusercontent.com`. Redirects that leave that list are refused.
+2. **Fixed hosts.** Requests go only to the registries above, deps.dev and GitHub, from a hard-coded allowlist in `src/core/http.ts`. Redirects that leave that list are refused.
 3. **Validated input.** Package names are checked against npm and PyPI naming rules, and symbols must be plain identifiers, before anything is fetched.
 4. **Bounded work.** Downloads, unpacked size, file count and per-file size are capped. Tarballs are decompressed as a stream, and only files that mention the symbol are kept in memory.
 5. **No secrets in the code.** The optional `GITHUB_TOKEN` is read from the environment, sent only to `api.github.com`, and dropped automatically if GitHub rejects it.
@@ -73,7 +98,7 @@ Then add `https://<your-worker>/mcp` as a remote MCP connector in Claude, ChatGP
 ```bash
 npm install
 npm run typecheck
-npm test          # live smoke tests against npm, PyPI and GitHub
+npm test          # live tests: a real and a fake symbol in each of the ten ecosystems
 npm run dev       # local Worker at http://localhost:8787/mcp
 npm run build     # stdio build in dist/
 ```

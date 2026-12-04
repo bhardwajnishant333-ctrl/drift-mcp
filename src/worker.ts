@@ -12,7 +12,7 @@ const LANDING = `<!doctype html><meta charset="utf-8"><meta name="viewport" cont
 <style>body{font:16px/1.6 ui-sans-serif,system-ui,sans-serif;max-width:640px;margin:12vh auto;padding:0 24px;background:#0b0c0e;color:#e8e6e1}
 code{background:#1a1c20;padding:2px 6px;border-radius:4px}a{color:#9ecbff}h1{letter-spacing:.2em;font-weight:600}</style>
 <h1>DRIFT</h1>
-<p>An MCP server that tells AI models what changed in a library since their training cutoff, using live npm, PyPI and GitHub data.</p>
+<p>An MCP server that tells AI models what changed in a library since their training cutoff, using live data from npm, PyPI, crates.io, Go, RubyGems, Maven Central, NuGet, Packagist, pub.dev and Hex.</p>
 <p>Add this URL as a remote MCP connector: <code>{{URL}}</code></p>
 <p>Tools: <code>whats_new</code> · <code>verify_symbol</code> · <code>migrate</code> · <code>check_dependencies</code></p>
 <p><a href="https://github.com/bhardwajnishant333-ctrl/drift-mcp">Source on GitHub</a> · MIT · v${VERSION}</p>`;
