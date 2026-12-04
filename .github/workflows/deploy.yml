@@ -26,6 +26,12 @@ jobs:
         if: steps.gate.outputs.ok == 'true'
       - uses: cloudflare/wrangler-action@v3
         if: steps.gate.outputs.ok == 'true'
+        env:
+          # GitHub reserves the GITHUB_ prefix for Actions secrets, so the token is stored as DRIFT_GITHUB_TOKEN
+          # and handed to the Worker under the name it reads, GITHUB_TOKEN.
+          GITHUB_TOKEN: ${{ secrets.DRIFT_GITHUB_TOKEN }}
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          secrets: |
+            GITHUB_TOKEN
