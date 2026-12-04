@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+  "name": "io.github.bhardwajnishant333-ctrl/drift",
+  "description": "What changed in a library since your model's training cutoff: new versions, breaking changes, and whether a symbol really exists, across npm, PyPI, crates.io, Go, RubyGems, Maven, NuGet, Packagist, pub.dev and Hex.",
+  "repository": { "url": "https://github.com/bhardwajnishant333-ctrl/drift-mcp", "source": "github" },
+  "version": "0.2.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@pivyon/drift",
+      "version": "0.2.0",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        { "name": "GITHUB_TOKEN", "description": "Optional. Raises GitHub rate limits for release notes.", "isRequired": false, "isSecret": true }
+      ]
+    }
+  ]
+}

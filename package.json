@@ -62,5 +62,6 @@
   "homepage": "https://github.com/bhardwajnishant333-ctrl/drift-mcp#readme",
   "bugs": {
     "url": "https://github.com/bhardwajnishant333-ctrl/drift-mcp/issues"
-  }
+  },
+  "mcpName": "io.github.bhardwajnishant333-ctrl/drift"
 }
