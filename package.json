@@ -1,0 +1,57 @@
+{
+  "name": "@pivyon/drift",
+  "version": "0.1.0",
+  "description": "MCP server that tells AI models what changed in npm and PyPI libraries since their training cutoff: new versions, breaking changes, and whether a symbol really exists.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && chmod +x dist/stdio.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsx test/smoke.ts",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "llm",
+    "ai",
+    "changelog",
+    "breaking-changes",
+    "npm",
+    "pypi",
+    "claude",
+    "cloudflare-workers"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.171.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.4.0",
+    "agents": "^0.34.1",
+    "zod": "^4.6.7"
+  },
+  "type": "module",
+  "bin": {
+    "drift": "dist/stdio.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bhardwajnishant333-ctrl/drift-mcp.git"
+  },
+  "homepage": "https://github.com/bhardwajnishant333-ctrl/drift-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/bhardwajnishant333-ctrl/drift-mcp/issues"
+  }
+}

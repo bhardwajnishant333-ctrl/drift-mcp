@@ -1,0 +1,31 @@
+name: Deploy Worker
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["src/**", "wrangler.jsonc", "package-lock.json"]
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Skip unless Cloudflare is configured
+        id: gate
+        env:
+          CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: echo "ok=$([ -n "$CF" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.ok == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.ok == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        if: steps.gate.outputs.ok == 'true'
+      - uses: cloudflare/wrangler-action@v3
+        if: steps.gate.outputs.ok == 'true'
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
