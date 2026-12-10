@@ -31,4 +31,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           V=$(node -p "require('./package.json').version")
-          if npm view "@pivyon/drift@$V" version >/dev/null 2>&1; then echo "v$V already published"; else npm publish --access public --provenance; fi
+          if npm view "@pivyon/drift@$V" version >/dev/null 2>&1; then echo "v$V already published"; else
+            # npm provenance only works from a public repository; this one is private, so publish without it.
+            if [ "${{ github.event.repository.private }}" = "true" ]; then npm publish --access public; else npm publish --access public --provenance; fi
+          fi
